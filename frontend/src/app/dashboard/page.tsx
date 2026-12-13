@@ -39,6 +39,7 @@ export default function DashboardPage() {
   const { t, locale } = useI18n();
   const router = useRouter();
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
+  const [loadingLeads, setLoadingLeads] = useState(true);
   const [leads, setLeads] = useState<Lead[]>([]);
   const [totalMatching, setTotalMatching] = useState(0);
   const [page, setPage] = useState(1);
@@ -171,6 +172,7 @@ export default function DashboardPage() {
   }
 
   async function loadData(overrideMinIcp?: number, targetPage?: number, overridePageSize?: number) {
+    setLoadingLeads(true);
     try {
       const effectiveMinIcp = overrideMinIcp !== undefined ? overrideMinIcp : minIcp;
       const effectivePage = targetPage !== undefined ? targetPage : page;
@@ -194,6 +196,8 @@ export default function DashboardPage() {
       setIsSuperAdmin(resMe.role === "superadmin");
     } catch {
       router.push("/login");
+    } finally {
+      setLoadingLeads(false);
     }
   }
 
@@ -287,7 +291,11 @@ export default function DashboardPage() {
           ].map((k, i) => (
             <div key={i} className="p-4 rounded-xl bg-[#0f1420] border border-slate-800">
               <div className="text-xs text-slate-400">{k.label}</div>
-              <div className="text-2xl font-bold text-white mt-1">{k.value}</div>
+              {loadingLeads && stats.total_companies === 0 ? (
+                <div className="h-7 w-16 mt-1.5 rounded bg-slate-800 animate-pulse" />
+              ) : (
+                <div className="text-2xl font-bold text-white mt-1">{k.value}</div>
+              )}
             </div>
           ))}
         </div>
@@ -390,7 +398,28 @@ export default function DashboardPage() {
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800/60">
-              {leads.length === 0 ? (
+              {loadingLeads ? (
+                <>
+                  <tr>
+                    <td colSpan={7} className="px-4 py-3 text-center text-xs text-emerald-400/90 bg-emerald-500/5">
+                      {locale === "es"
+                        ? "Sincronizando tu base de leads..."
+                        : "Syncing your lead intelligence..."}
+                    </td>
+                  </tr>
+                  {Array.from({ length: 6 }).map((_, idx) => (
+                    <tr key={idx} className="animate-pulse">
+                      <td className="p-3"><div className="w-4 h-4 rounded bg-slate-800" /></td>
+                      <td className="p-3 space-y-1.5"><div className="h-3.5 w-36 rounded bg-slate-800" /><div className="h-2.5 w-24 rounded bg-slate-800/70" /></td>
+                      <td className="p-3"><div className="h-3.5 w-24 rounded bg-slate-800" /></td>
+                      <td className="p-3"><div className="h-5 w-28 rounded-md bg-slate-800" /></td>
+                      <td className="p-3"><div className="h-5 w-8 mx-auto rounded-full bg-slate-800" /></td>
+                      <td className="p-3 space-y-1.5"><div className="h-3 w-32 rounded bg-slate-800" /><div className="h-3 w-24 rounded bg-slate-800/70" /></td>
+                      <td className="p-3"><div className="h-6 w-28 rounded bg-slate-800" /></td>
+                    </tr>
+                  ))}
+                </>
+              ) : leads.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="p-8 text-center text-slate-500">
                     {locale === "es"
