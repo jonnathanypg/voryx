@@ -7,18 +7,28 @@ on:
       - "backend/**"
       - "ecosystem.config.js"
       - "deploy/**"
+      - ".github/workflows/deploy-split.yml"
   workflow_dispatch:
 
 jobs:
   deploy-backend-vps:
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy Backend to Contabo VPS via SSH
+      - name: Bootstrap & Deploy Backend on Contabo VPS via SSH
         uses: appleboy/ssh-action@v1.0.3
         with:
           host: ${{ secrets.SERVER_HOST }}
           username: ${{ secrets.SERVER_USER }}
           password: ${{ secrets.SERVER_PASSWORD }}
           port: ${{ secrets.SERVER_PORT }}
+          envs: NEON_DATABASE_URL,SMTP_PASSWORD
           script: |
+            if [ ! -d "/root/voryx/.git" ]; then
+              git clone https://github.com/jonnathanypg/voryx.git /root/voryx
+            else
+              cd /root/voryx && git fetch origin main && git reset --hard origin/main
+            fi
             bash /root/voryx/deploy/deploy-vps.sh
+        env:
+          NEON_DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
