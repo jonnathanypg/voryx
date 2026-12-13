@@ -62,3 +62,4 @@ if [ ! -d "/etc/letsencrypt/live/$DOMAIN" ] && command -v certbot >/dev/null 2>&
 fi
 
 echo "[Voryx] Deploy complete! Backend running on 127.0.0.1:5020"
+
