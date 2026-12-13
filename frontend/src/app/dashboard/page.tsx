@@ -47,6 +47,7 @@ export default function DashboardPage() {
   const [stats, setStats] = useState({ total_companies: 0, with_email: 0, with_phone: 0, with_whatsapp: 0, with_website: 0 });
   const [q, setQ] = useState("");
   const [country, setCountry] = useState("");
+  const [region, setRegion] = useState("");
   const [city, setCity] = useState("");
   const [minIcp, setMinIcp] = useState(0);
   const [discoverLimit, setDiscoverLimit] = useState("");
@@ -137,11 +138,23 @@ export default function DashboardPage() {
   }
 
   async function handleDiscoverLive() {
-    if (!city.trim() && !country.trim()) {
-      setStatusMsg(locale === "es" ? "Ingresa al menos un País (ej. EC, US, MX) o una Ciudad." : "Enter at least a Country (e.g. EC, US, MX) or City.");
+    if (!q.trim() && !country.trim() && !region.trim() && !city.trim()) {
+      setStatusMsg(
+        locale === "es"
+          ? "Ingresa al menos 1 filtro (Industria, País, Estado/Provincia o Ciudad)."
+          : "Enter at least 1 filter (Industry, Country, State/Province, or City)."
+      );
       return;
     }
-    const targetLabel = city.trim() || country.trim().toUpperCase();
+    if (city.trim() && !country.trim() && !region.trim()) {
+      setStatusMsg(
+        locale === "es"
+          ? "Si buscas por Ciudad, indica también el País o el Estado/Provincia para mayor precisión."
+          : "When searching by City, also provide a Country or State/Province for accuracy."
+      );
+      return;
+    }
+    const targetLabel = city.trim() || region.trim() || country.trim().toUpperCase() || q.trim();
     setDiscovering(true);
     setStatusMsg(locale === "es" ? `Consultando Overture Maps en vivo para ${targetLabel}...` : `Querying Overture Maps live for ${targetLabel}...`);
     try {
@@ -150,7 +163,8 @@ export default function DashboardPage() {
         method: "POST",
         body: JSON.stringify({
           city: city.trim() || null,
-          country_code: (country || "EC").toUpperCase(),
+          region: region.trim() || null,
+          country_code: country.trim() ? country.trim().toUpperCase() : null,
           keyword: q.trim() || null,
           limit: parsedLimit,
         }),
@@ -180,6 +194,7 @@ export default function DashboardPage() {
       const params = new URLSearchParams();
       if (q) params.set("q", q);
       if (country) params.set("country_code", country);
+      if (region) params.set("region", region);
       if (city) params.set("city", city);
       if (effectiveMinIcp > 0) params.set("min_icp", String(effectiveMinIcp));
       params.set("limit", String(effectiveSize));
@@ -253,6 +268,7 @@ export default function DashboardPage() {
   async function handleClearFilters() {
     setQ("");
     setCountry("");
+    setRegion("");
     setCity("");
     setMinIcp(0);
     setDiscoverLimit("");
@@ -316,13 +332,19 @@ export default function DashboardPage() {
             onChange={(e) => setCountry(e.target.value.toUpperCase())}
             placeholder={t.country}
             maxLength={2}
-            className="w-28 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white outline-none"
+            className="w-24 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white outline-none"
+          />
+          <input
+            value={region}
+            onChange={(e) => setRegion(e.target.value)}
+            placeholder={locale === "es" ? "Estado / Prov." : "State / Prov."}
+            className="w-36 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white outline-none"
           />
           <input
             value={city}
             onChange={(e) => setCity(e.target.value)}
             placeholder={t.city}
-            className="w-36 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white outline-none"
+            className="w-32 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-sm text-white outline-none"
           />
           <div className="flex items-center gap-1.5">
             <span className="text-xs text-slate-400">{locale === "es" ? "Cantidad:" : "Limit:"}</span>

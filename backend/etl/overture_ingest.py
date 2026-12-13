@@ -43,10 +43,17 @@ def _expand_keywords(keyword: str) -> list[str]:
 
 
 def query_overture_bbox(
-    xmin: float, ymin: float, xmax: float, ymax: float,
-    min_confidence: float = 0.6, limit: int = 500, memory_limit: str = "512MB",
+    xmin: float | None = None,
+    ymin: float | None = None,
+    xmax: float | None = None,
+    ymax: float | None = None,
+    min_confidence: float = 0.6,
+    limit: int = 500,
+    memory_limit: str = "512MB",
     keyword: str | None = None,
     city_filter: str | None = None,
+    region_filter: str | None = None,
+    country_filter: str | None = None,
 ) -> list[dict]:
     con = duckdb.connect()
     con.execute(f"SET memory_limit='{memory_limit}';")
@@ -54,7 +61,29 @@ def query_overture_bbox(
     con.execute("INSTALL httpfs; LOAD httpfs;")
     con.execute("SET s3_region='us-west-2';")
 
-    kw_filter = ""
+    where_parts = [
+        f"confidence >= {min_confidence}",
+        "(operating_status IS NULL OR operating_status = 'open')",
+        "(websites[1] IS NOT NULL OR phones[1] IS NOT NULL OR emails[1] IS NOT NULL OR socials[1] IS NOT NULL)",
+        "coalesce(basic_category, '') NOT IN ('police_station', 'christian_place_of_worship', 'place_of_worship', 'geographic_entities', 'elementary_school', 'public_park', 'cemetery', 'bus_station', 'neighborhood', 'community_and_government')",
+    ]
+
+    if xmin is not None and ymin is not None and xmax is not None and ymax is not None:
+        where_parts.append(f"bbox.xmin BETWEEN {xmin} AND {xmax}")
+        where_parts.append(f"bbox.ymin BETWEEN {ymin} AND {ymax}")
+
+    if country_filter and country_filter.strip():
+        safe_cc = country_filter.strip().upper().replace("'", "''")
+        where_parts.append(f"upper(coalesce(addresses[1].country, '')) = '{safe_cc}'")
+
+    if region_filter and region_filter.strip():
+        safe_reg = region_filter.strip().lower().replace("'", "''")
+        where_parts.append(f"lower(coalesce(addresses[1].region, '')) LIKE '%{safe_reg}%'")
+
+    if city_filter and city_filter.strip():
+        safe_city = city_filter.strip().lower().replace("'", "''")
+        where_parts.append(f"lower(coalesce(addresses[1].locality, '')) LIKE '%{safe_city}%'")
+
     if keyword and keyword.strip():
         terms = _expand_keywords(keyword)
         or_clauses = []
@@ -65,13 +94,9 @@ def query_overture_bbox(
                 f"OR lower(coalesce(basic_category, '')) LIKE '%{safe}%' "
                 f"OR lower(coalesce(taxonomy.primary, '')) LIKE '%{safe}%')"
             )
-        kw_filter = "AND (" + " OR ".join(or_clauses) + ")"
+        where_parts.append("(" + " OR ".join(or_clauses) + ")")
 
-    city_clause = ""
-    if city_filter and city_filter.strip():
-        safe_city = city_filter.strip().lower().replace("'", "''")
-        city_clause = f"AND lower(coalesce(addresses[1].locality, '')) LIKE '%{safe_city}%'"
-
+    where_sql = "\n      AND ".join(where_parts)
     sql = f"""
     SELECT
         names.primary AS legal_name,
@@ -88,23 +113,7 @@ def query_overture_bbox(
         ST_Y(geometry) AS latitude,
         ST_X(geometry) AS longitude
     FROM read_parquet('{OVERTURE_S3_PATH}', filename=true, hive_partitioning=1)
-    WHERE bbox.xmin BETWEEN {xmin} AND {xmax}
-      AND bbox.ymin BETWEEN {ymin} AND {ymax}
-      AND confidence >= {min_confidence}
-      AND (operating_status IS NULL OR operating_status = 'open')
-      AND (
-          websites[1] IS NOT NULL
-          OR phones[1] IS NOT NULL
-          OR emails[1] IS NOT NULL
-          OR socials[1] IS NOT NULL
-      )
-      AND coalesce(basic_category, '') NOT IN (
-          'police_station', 'christian_place_of_worship', 'place_of_worship',
-          'geographic_entities', 'elementary_school', 'public_park', 'cemetery',
-          'bus_station', 'neighborhood', 'community_and_government'
-      )
-      {kw_filter}
-      {city_clause}
+    WHERE {where_sql}
     LIMIT {limit}
     """
     rows = con.execute(sql).fetchall()

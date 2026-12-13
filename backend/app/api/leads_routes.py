@@ -46,7 +46,8 @@ class OptOutRequest(BaseModel):
 
 class DiscoverRequest(BaseModel):
     city: str | None = None
-    country_code: str = "EC"
+    region: str | None = None
+    country_code: str | None = None
     keyword: str | None = None
     limit: int = 50
 
@@ -93,6 +94,7 @@ def _serialize_company(c: GoldenCompany) -> dict:
 async def search_leads(
     q: str | None = Query(None, description="Keyword / semantic query"),
     country_code: str | None = Query(None),
+    region: str | None = Query(None),
     city: str | None = Query(None),
     min_icp: int = Query(0, ge=0, le=100),
     has_whatsapp: bool | None = Query(None),
@@ -116,6 +118,8 @@ async def search_leads(
 
     if country_code:
         stmt = stmt.where(GoldenCompany.country_code == country_code.upper())
+    if region:
+        stmt = stmt.where(GoldenCompany.region.ilike(f"%{region}%"))
     if city:
         stmt = stmt.where(GoldenCompany.city.ilike(f"%{city}%"))
     if has_whatsapp is not None:
@@ -508,40 +512,65 @@ async def discover_live_overture(
     from etl.overture_ingest import ingest_to_db, query_overture_bbox
     from app.config import get_settings
 
+    city_val = (payload.city or "").strip() or None
+    region_val = (payload.region or "").strip() or None
+    country_val = (payload.country_code or "").strip().upper() or None
+    keyword_val = (payload.keyword or "").strip() or None
+
+    if not any((city_val, region_val, country_val, keyword_val)):
+        raise HTTPException(status_code=400, detail="Provide at least one filter: industry, country, state/province, or city.")
+    if city_val and not (country_val or region_val):
+        raise HTTPException(status_code=400, detail="When searching by city, also specify a country or state/province for accuracy.")
+
     settings = get_settings()
-    async with httpx.AsyncClient(timeout=10.0, headers={"User-Agent": "VoryxB2B/1.0"}) as client:
-        geo_params = {"countrycodes": payload.country_code.lower(), "format": "json", "limit": 1}
-        if payload.city and payload.city.strip():
-            geo_params["city"] = payload.city.strip()
-        else:
-            geo_params["country"] = payload.country_code.upper()
-        geo = await client.get("https://nominatim.openstreetmap.org/search", params=geo_params)
-        geo.raise_for_status()
-        results = geo.json()
-        if not results:
-            raise HTTPException(status_code=404, detail=f"Could not geocode {payload.city or payload.country_code}")
-        bb = results[0]["boundingbox"]  # [south, north, west, east]
-        ymin, ymax, xmin, xmax = float(bb[0]), float(bb[1]), float(bb[2]), float(bb[3])
+    xmin = ymin = xmax = ymax = None
+
+    # Geocode only when a geographic filter is provided (pure industry search runs globally!)
+    if city_val or region_val or country_val:
+        async with httpx.AsyncClient(timeout=10.0, headers={"User-Agent": "VoryxB2B/1.0"}) as client:
+            geo_params: dict[str, str] = {"format": "json", "limit": "1"}
+            if country_val:
+                geo_params["countrycodes"] = country_val.lower()
+            if city_val:
+                geo_params["city"] = city_val
+            if region_val:
+                geo_params["state"] = region_val
+            if not city_val and not region_val and country_val:
+                geo_params["country"] = country_val
+
+            geo = await client.get("https://nominatim.openstreetmap.org/search", params=geo_params)
+            geo.raise_for_status()
+            results = geo.json()
+            if not results:
+                raise HTTPException(status_code=404, detail=f"Could not geocode {city_val or region_val or country_val}")
+            bb = results[0]["boundingbox"]  # [south, north, west, east]
+            ymin, ymax, xmin, xmax = float(bb[0]), float(bb[1]), float(bb[2]), float(bb[3])
 
     rows = await asyncio.to_thread(
         query_overture_bbox,
         xmin, ymin, xmax, ymax,
-        0.55,
+        0.70 if not (city_val or region_val or country_val) else 0.55,
         min(payload.limit, 200),
         settings.duckdb_memory_limit,
-        payload.keyword,
-        payload.city,
+        keyword_val,
+        city_val,
+        region_val,
+        country_val if (not city_val and not region_val) else None,
     )
-    stats = await ingest_to_db(rows, payload.country_code.upper(), (payload.city or payload.country_code).strip())
+    stats = await ingest_to_db(rows, country_val or "US", city_val or region_val or country_val or "Global")
 
     # Auto-unlock matching Master Matrix leads into this user's private workspace (no duplication!)
     async with AsyncSessionLocal() as db:
-        match_stmt = select(GoldenCompany.id).where(GoldenCompany.country_code == payload.country_code.upper())
-        if payload.city and payload.city.strip():
-            match_stmt = match_stmt.where(GoldenCompany.city.ilike(f"%{payload.city.strip()}%"))
-        if payload.keyword and payload.keyword.strip():
+        match_stmt = select(GoldenCompany.id)
+        if country_val:
+            match_stmt = match_stmt.where(GoldenCompany.country_code == country_val)
+        if region_val:
+            match_stmt = match_stmt.where(GoldenCompany.region.ilike(f"%{region_val}%"))
+        if city_val:
+            match_stmt = match_stmt.where(GoldenCompany.city.ilike(f"%{city_val}%"))
+        if keyword_val:
             from etl.overture_ingest import _expand_keywords
-            terms = _expand_keywords(payload.keyword)
+            terms = _expand_keywords(keyword_val)
             match_stmt = match_stmt.where(
                 or_(*[
                     or_(
@@ -565,8 +594,8 @@ async def discover_live_overture(
 
     return {
         "status": "ok",
-        "city": payload.city or payload.country_code.upper(),
-        "country_code": payload.country_code.upper(),
+        "city": city_val or region_val or country_val or "Global",
+        "country_code": country_val or "GLOBAL",
         "unlocked_for_user": unlocked,
         **stats,
     }
