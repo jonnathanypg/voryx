@@ -1,0 +1,11 @@
+{
+  "name": "voryx-monorepo",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Root shim so Hostinger GitHub Deploy builds ONLY frontend/ and ignores backend/",
+  "scripts": {
+    "install:frontend": "cd frontend && npm ci",
+    "build": "cd frontend && npm ci && npm run build",
+    "start": "cd frontend && npm run start"
+  }
+}

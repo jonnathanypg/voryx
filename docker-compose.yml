@@ -1,0 +1,16 @@
+services:
+  # Optional local PostgreSQL 17 with PostGIS + pgvector (use Neon Free in production)
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: voryx-postgres
+    environment:
+      POSTGRES_USER: voryx
+      POSTGRES_PASSWORD: voryx_local_dev
+      POSTGRES_DB: voryx
+    ports:
+      - "5433:5432"
+    volumes:
+      - voryx_pg_data:/var/lib/postgresql/data
+
+volumes:
+  voryx_pg_data:

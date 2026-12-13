@@ -1,0 +1,44 @@
+name: Voryx Monthly Overture ETL Sync
+
+on:
+  schedule:
+    - cron: "0 4 1 * *" # 1st of every month at 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      country:
+        description: "ISO-2 Country Code (e.g. EC, US, MX, ES)"
+        required: true
+        default: "EC"
+      city:
+        description: "City Name"
+        required: true
+        default: "Quito"
+      bbox:
+        description: "xmin,ymin,xmax,ymax"
+        required: true
+        default: "-78.60,-0.35,-78.40,-0.05"
+      limit:
+        description: "Max records"
+        required: false
+        default: "1000"
+
+jobs:
+  ingest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r backend/requirements.txt
+      - name: Run DuckDB Overture Ingestion to Neon
+        working-directory: backend
+        env:
+          DATABASE_URL: ${{ secrets.NEON_DATABASE_URL }}
+          DUCKDB_MEMORY_LIMIT: "1GB"
+        run: |
+          python -m etl.overture_ingest \
+            --country "${{ github.event.inputs.country || 'EC' }}" \
+            --city "${{ github.event.inputs.city || 'Quito' }}" \
+            --bbox "${{ github.event.inputs.bbox || '-78.60,-0.35,-78.40,-0.05' }}" \
+            --limit "${{ github.event.inputs.limit || '1000' }}"

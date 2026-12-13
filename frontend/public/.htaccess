@@ -1,0 +1,14 @@
+RewriteEngine On
+RewriteBase /
+
+# Serve existing files or directories directly
+RewriteCond %{REQUEST_FILENAME} -f [OR]
+RewriteCond %{REQUEST_FILENAME} -d
+RewriteRule ^ - [L]
+
+# Map clean Next.js static export routes (/login -> /login.html, /dashboard -> /dashboard.html)
+RewriteCond %{REQUEST_FILENAME}.html -f
+RewriteRule ^(.*)$ $1.html [L]
+
+# Fallback to index.html
+RewriteRule ^ index.html [L]
